@@ -1,0 +1,11 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {parseRepo,rank,filter,searchPath,forksPath,request} from '../core.js';
+const a={id:1,fork:true,full_name:'a/repo',stargazers_count:10,language:'Python'},b={id:2,fork:true,full_name:'b/repo',stargazers_count:20,language:'Rust'};
+test('parse URL and shorthand',()=>{assert.deepEqual(parseRepo('https://github.com/a/repo.git'),{owner:'a',repo:'repo'});assert.deepEqual(parseRepo('a/repo'),{owner:'a',repo:'repo'});});
+test('reject other hosts and invalid paths',()=>{for(const s of ['https://evil.test/a/b','https://github.com/a/b/tree/main','https://github.com@evil.test/a/b'])assert.throws(()=>parseRepo(s));});
+test('star ranking excludes originals and deduplicates',()=>assert.deepEqual(rank([a,b,a,{...a,id:3,fork:false}]),[b,a]));
+test('ties deterministic',()=>assert.deepEqual(rank([{...b,stargazers_count:10},a]).map(x=>x.id),[1,2]));
+test('local filters',()=>assert.deepEqual(filter([a,b],'repo','Rust'),[b]));
+test('global query',()=>{const p=new URL('https://api.github.com'+searchPath(2,'C++')).searchParams;assert.equal(p.get('q'),'fork:only stars:>=1 language:"C++"');assert.equal(p.get('sort'),'stars');assert.equal(p.get('page'),'2');});
+test('fork endpoint',()=>assert.equal(forksPath('a','b',3),'/repos/a/b/forks?sort=stargazers&per_page=100&page=3'));
+test('request pagination',async()=>{const old=globalThis.fetch;globalThis.fetch=async()=>new Response(JSON.stringify([a]),{headers:{link:'<https://api.github.com/next>; rel="next"'}});try{const r=await request('/repos/a/b/forks');assert.equal(r.next,true);assert.equal(r.data[0].id,1);}finally{globalThis.fetch=old;}});
+test('request error',async()=>{const old=globalThis.fetch;globalThis.fetch=async()=>new Response('',{status:404});try{await assert.rejects(request('/missing'),/not found/);}finally{globalThis.fetch=old;}});
